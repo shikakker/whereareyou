@@ -76,6 +76,7 @@ onBeforeUnmount(hideMetadata)
             <div class="contents"><span>Reported network address</span><strong>{{ info.ip === '-' ? 'Unknown' : info.ip }}</strong></div>
           </div>
         </div>
+        <PublicContext />
       </main>
 
     </div>
