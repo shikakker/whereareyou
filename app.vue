@@ -1,6 +1,44 @@
 <script setup lang="ts">
-const { data: info } = await useFetch('/api/info')
-const generatedAt = useState(() => new Date().toISOString())
+const info = ref<{ city: string; ip: string } | null>(null)
+const pending = ref(false)
+const error = ref('')
+let currentRequest: AbortController | null = null
+
+async function revealMetadata() {
+  if (pending.value || info.value) return
+  const request = new AbortController()
+  currentRequest = request
+  pending.value = true
+  error.value = ''
+  try {
+    const result = await $fetch<{ city: string; ip: string }>('/api/info', {
+      signal: request.signal,
+      cache: 'no-store'
+    })
+    if(currentRequest !== request) return
+    if (!result || typeof result.city !== 'string' || typeof result.ip !== 'string') {
+      throw new Error('Invalid response')
+    }
+    info.value = result
+  } catch {
+    if(currentRequest === request) error.value = 'Request unavailable. Try again.'
+  } finally {
+    if(currentRequest === request) {
+      pending.value = false
+      currentRequest = null
+    }
+  }
+}
+
+function hideMetadata() {
+  const previous = currentRequest
+  currentRequest = null
+  previous?.abort()
+  info.value = null
+  error.value = ''
+  pending.value = false
+}
+onBeforeUnmount(hideMetadata)
 </script>
 
 <template>
@@ -9,70 +47,52 @@ const generatedAt = useState(() => new Date().toISOString())
       <Title>Where are you</Title>
       <Meta
         name="description"
-        content="HTML, dynamically rendered in a city near you"
+        content="Inspect approximate request metadata on demand."
       />
       <Meta name="twitter:card" content="summary_large_image" />
-      <Meta name="twitter:site" content="@nuxt_js" />
-      <Meta name="twitter:creator" content="@nuxt_js" />
       <Meta name="twitter:title" content="Where are you" />
       <Meta
         name="twitter:description"
-        content="HTML, dynamically rendered in a city near you"
+        content="Inspect approximate request metadata on demand."
       />
-      <Meta
-        name="twitter:image"
-        content="https://nuxt-on-the-edge.vercel.app/og-card.png"
-      />
-      <Meta name="twitter:image:alt" content="Where are you" />
-      <Meta
-        name="og:image"
-        content="https://nuxt-on-the-edge.vercel.app/og-card.png"
-      />
+
     </Head>
     <div style="height: 100%">
       <AppBackground />
       <main>
         <h1>Hello from the edge!</h1>
         <div class="info">
-          <div class="block">
-            <div class="contents">
-              <span>Your city</span>
-              <strong
-                :title="
-                  info.city === '-'
-                    ? 'you are hacker?'
-                    : null
-                "
-              >
-                {{ info.city }}
-              </strong>
-            </div>
+          <div class="metadata-controls">
+            <p>Inspect the approximate city and network address reported by the hosting proxy. Not GPS or identity verification. No account or location permission needed.</p>
+            <button v-if="!info && !pending" type="button" @click="revealMetadata">Show request metadata</button>
+            <button v-else type="button" @click="hideMetadata">{{ pending ? 'Cancel' : 'Hide details' }}</button>
+            <p v-if="pending" role="status">Reading request metadata…</p>
+            <p v-if="error" role="status">{{ error }}</p>
           </div>
-
-          <div class="block">
-            <div class="contents">
-              <span>Your IP address</span>
-              <strong>{{ info.ip }}</strong>
-            </div>
+          <div v-if="info" class="block">
+            <div class="contents"><span>Approximate city</span><strong>{{ info.city === '-' ? 'Unknown' : info.city }}</strong></div>
+          </div>
+          <div v-if="info" class="block">
+            <div class="contents"><span>Reported network address</span><strong>{{ info.ip === '-' ? 'Unknown' : info.ip }}</strong></div>
           </div>
         </div>
       </main>
-      <div class="debug">Generated at {{ generatedAt }}</div>
+
     </div>
     <footer>
       <p class="company">
-        <a target="_blank" href="https://whoisegor.ru" aria-label="whoisegor">
-          <whoisegor />
+        <a target="_blank" rel="noopener noreferrer" href="https://whoisegor.ru" aria-label="whoisegor">
+          whoisegor.ru
         </a>
       </p>
       <p class="details">
         Built with
-        <NuxtLink to="https://v3.nuxtjs.org" target="_blank">Nuxt</NuxtLink>
+        <NuxtLink to="https://v3.nuxtjs.org" target="_blank" rel="noopener noreferrer">Nuxt</NuxtLink>
         and
-        <NuxtLink to="https://vercel.com" target="_blank">Vercel</NuxtLink>
+        <NuxtLink to="https://vercel.com" target="_blank" rel="noopener noreferrer">Vercel</NuxtLink>
       </p>
       <NuxtLink
-        target="_blank"
+        target="_blank" rel="noopener noreferrer"
         href="https://github.com/shikakker/whereareyou"
         class="source"
       >
@@ -458,4 +478,16 @@ footer .company a {
     grid-column: 1/3;
   }
 }
+/* Keep local diagnostic controls readable and responsive, including long IPv6. */
+#container, #__nuxt { min-height: 100%; height: auto; overflow: visible; }
+main { min-height: 75vh; width: 100%; height: auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2rem; }
+main h1 { position: static; }
+main .info { position: relative; inset: auto; display: grid; grid-template-columns: minmax(0,1fr); max-width: 620px; gap: .5rem; padding: 0; }
+main .block { border-bottom: 1px solid var(--border-color); justify-content: start !important; overflow-wrap: anywhere; min-width: 0; }
+.metadata-controls { position: relative; font-size: 1rem; line-height: 1.5; padding: 1rem; background: var(--bg); border: 1px solid var(--border-color); border-radius: 16px; }
+.metadata-controls button { background: var(--fg); color: var(--bg); border: 0; border-radius: 12px; padding: .8rem 1rem; font: inherit; cursor: pointer; }
+.metadata-controls button:focus-visible, footer a:focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; }
+footer { position: relative; }
+@media (prefers-reduced-motion) { .card * { animation: none !important; } }
 </style>
+

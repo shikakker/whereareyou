@@ -1,11 +1,12 @@
-export default defineEventHandler(event => {
-  const cityHeader = getHeader(event, 'x-vercel-ip-city')
-  const city = cityHeader ? decodeURIComponent(cityHeader) : '-'
-  const ipHeader = getHeader(event, 'x-forwarded-for')
-  const ip = ipHeader ? ipHeader.split(',')[0] : '-'
+import { safeCity, safeForwardedIP } from '../utils/requestMetadata.mjs'
 
+export default defineEventHandler(event => {
+  setHeader(event, 'Cache-Control', 'private, no-store, max-age=0')
+  setHeader(event, 'CDN-Cache-Control', 'no-store')
+  setHeader(event, 'Vercel-CDN-Cache-Control', 'no-store')
   return {
-    city,
-    ip
+    city: safeCity(getHeader(event, 'x-vercel-ip-city')),
+    ip: safeForwardedIP(getHeader(event, 'x-forwarded-for'))
   }
 })
+

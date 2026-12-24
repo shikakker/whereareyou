@@ -1,0 +1,7 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "research/whereareyou-privacy-ci": false
+    }
+  }
+}
