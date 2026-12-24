@@ -4,6 +4,8 @@ const providers=Object.freeze({
   'basel-station':{url:'https://transport.opendata.ch/mcp',server:'transport.opendata.ch',tool:'find_stations',args:Object.freeze({query:'Basel SBB'}),types:{query:'string'},ttl:86400000,cooldown:300000,source:'Opendata.ch public station directory',docs:'https://transport.opendata.ch/mcp'},
   'basel-arrivals':{url:'https://transport.opendata.ch/mcp',server:'transport.opendata.ch',tool:'departures',args:Object.freeze({station:'Basel SBB',arrivals:true,limit:5}),types:{station:'string',arrivals:'boolean',limit:'integer'},ttl:120000,cooldown:300000,source:'Opendata.ch national public timetable',docs:'https://transport.opendata.ch/mcp'},
   'ecb-provider':{url:'https://mcp.frankfurter.dev/',server:'frankfurter',tool:'list_providers',args:Object.freeze({query:'ECB'}),types:{query:'string'},ttl:86400000,cooldown:300000,source:'Frankfurter provider directory',docs:'https://frankfurter.dev/mcp/'},
+  'trip-data':{url:'https://esim.getosmo.app/mcp',server:null,documentedReadOnly:true,allowSse:true,tool:'estimate_trip_data',args:Object.freeze({days:7,usage:'moderate',wifiAtStay:true}),types:{days:'integer',usage:'string',wifiAtStay:'boolean'},ttl:86400000,cooldown:300000,source:'OsmO Travel eSIM — estimation method',docs:'https://esim.getosmo.app/how-much-data'},
+  'brussels-venues':{url:'https://mcp.sway.events/discovery',server:null,documentedReadOnly:true,tool:'search_venues',args:Object.freeze({city:'Brussels',limit:3}),types:{city:'string',limit:'integer'},ttl:3600000,cooldown:300000,source:'Sway public venue catalogue',docs:'https://www.sway.events/en/docs/api/public-mcp'},
 });
 const protocolVersions=new Set(['2025-03-26','2025-06-18','2025-11-25']);
 const own=(x,k)=>x&&Object.hasOwn(x,k);
@@ -17,6 +19,20 @@ function textResult(result){
   return item.text;
 }
 export function normalizeMcpResult(id,result){
+  if(id==='trip-data'){
+    const x=result?.structuredContent;
+    if(result?.isError===true||x?.card!=='estimate'||x.days!==7||x.wifiAtStay!==true||!finite(x.estimateGb)||x.estimateGb<0||x.estimateGb>100||!finite(x.recommendedGb)||x.recommendedGb<x.estimateGb||x.recommendedGb>200||!Array.isArray(x.rangeGb)||x.rangeGb.length!==2||!x.rangeGb.every(v=>finite(v)&&v>=0&&v<=200)||x.rangeGb[0]>x.estimateGb||x.rangeGb[1]<x.estimateGb)throw Error('Unexpected public estimate');
+    return {title:'Example 7-day mobile data estimate (moderate use, Wi-Fi at stay)',rows:[{label:'Estimated usage',value:x.estimateGb+' GB',date:'Illustrative estimate'},{label:'Likely range',value:x.rangeGb[0]+'–'+x.rangeGb[1]+' GB',date:'Illustrative estimate'},{label:'Suggested data allowance',value:x.recommendedGb+' GB',date:'Estimate only, not a plan or purchase'}],asOf:null};
+  }
+  if(id==='brussels-venues'){
+    const x=result?.structuredContent;
+    if(result?.isError===true||!Array.isArray(x?.venues)||x.venues.length>3)throw Error('Unexpected venue catalogue');
+    const rows=x.venues.map(v=>{
+      if(!Number.isSafeInteger(v?.id)||v.id<=0||typeof v?.name!=='string'||!v.name.trim()||v.name.length>150||/[\p{Cc}\p{Cf}]/u.test(v.name)||v?.location?.locality!=='Brussels'||v.location.country!=='BE')throw Error('Unexpected venue entry');
+      return {label:v.name.trim(),value:'Brussels, BE · catalogue ID '+v.id,date:'Public catalogue — sample only'};
+    });
+    return {title:'Brussels public venue directory (up to 3; no ticket purchase)',rows,asOf:null};
+  }
   const body=textResult(result);
   if(id==='historic-fx'){
     const x=JSON.parse(body);
@@ -73,13 +89,30 @@ export function normalizeMcpResult(id,result){
   }
   throw Error('Unsupported MCP feature');
 }
-async function boundedJSON(response){
+async function boundedJSON(response,allowSse=false){
   if(!response.ok||response.headers.get('mcp-session-id'))throw Error('MCP connection unavailable');
-  if((response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase()!=='application/json'||!response.body)throw Error('Only documented JSON transport supported');
+  const media=(response.headers.get('content-type')||'').split(';')[0].trim().toLowerCase();
+  const sse=media==='text/event-stream'&&allowSse;
+  if((media!=='application/json'&&!sse)||!response.body)throw Error('Unsupported MCP transport');
   const max=128*1024;if(Number(response.headers.get('content-length'))>max)throw Error('MCP response too large');
   const reader=response.body.getReader(),decoder=new TextDecoder();let bytes=0,raw='';
   try{
-    for(;;){const r=await reader.read();if(r.done)break;bytes+=r.value.byteLength;if(bytes>max)throw Error('MCP response too large');raw+=decoder.decode(r.value,{stream:true});}
+    for(;;){
+      const r=await reader.read();if(r.done)break;bytes+=r.value.byteLength;if(bytes>max)throw Error('MCP response too large');raw+=decoder.decode(r.value,{stream:true});
+      if(sse){
+        raw=raw.replace(/\r\n/g,'\n');
+        let split;
+        while((split=raw.indexOf('\n\n'))!==-1){
+          const frame=raw.slice(0,split);raw=raw.slice(split+2);
+          const parts=frame.split('\n'),event=parts.find(x=>x.startsWith('event:'))?.slice(6).trim();
+          const data=parts.filter(x=>x.startsWith('data:')).map(x=>x.slice(5).replace(/^ /,'')).join('\n');
+          if(!data)continue;
+          if(event&&event!=='message')throw Error('Unexpected SSE event');
+          return JSON.parse(data);
+        }
+      }
+    }
+    if(sse)throw Error('MCP stream ended without complete response');
     return JSON.parse(raw+decoder.decode());
   }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
@@ -88,9 +121,16 @@ function verifyTool(list,provider){
   const matches=list.tools.filter(x=>x?.name===provider.tool);
   if(matches.length!==1)throw Error('Expected tool absent');
   const t=matches[0];
-  if(t.annotations?.readOnlyHint!==true||t.annotations?.destructiveHint===true||t.inputSchema?.type!=='object')throw Error('Tool is not confirmed read-only');
+  if((t.annotations?.readOnlyHint!==true&&!(provider.documentedReadOnly===true&&t.annotations?.readOnlyHint!==false))||t.annotations?.destructiveHint===true||t.inputSchema?.type!=='object')throw Error('Tool is not confirmed read-only');
   const props=t.inputSchema.properties;
   if(!props||typeof props!=='object'||!Object.entries(provider.types).every(([k,type])=>own(props,k)&&props[k]?.type===type))throw Error('Unexpected tool schema');
+  for(const [key,value] of Object.entries(provider.args)){
+    const schema=props[key];
+    if(Array.isArray(schema.enum)&&!schema.enum.includes(value))throw Error('Fixed argument no longer allowed');
+    if(own(schema,'const')&&schema.const!==value)throw Error('Fixed argument changed');
+    if(typeof value==='number'&&((finite(schema.minimum)&&value<schema.minimum)||(finite(schema.maximum)&&value>schema.maximum)))throw Error('Fixed argument outside schema');
+    if(typeof value==='string'&&((finite(schema.minLength)&&value.length<schema.minLength)||(finite(schema.maxLength)&&value.length>schema.maxLength)))throw Error('Fixed argument outside schema');
+  }
   if(t.inputSchema.required!==undefined&&(!Array.isArray(t.inputSchema.required)||!t.inputSchema.required.every(k=>own(provider.args,k))))throw Error('Unexpected required inputs');
 }
 export function createPublicMcp({fetchImpl=globalThis.fetch,now=Date.now}={}){
@@ -109,13 +149,13 @@ export function createPublicMcp({fetchImpl=globalThis.fetch,now=Date.now}={}){
         if(version)headers['MCP-Protocol-Version']=version;
         const response=await fetchImpl(p.url,{method:'POST',headers,body:JSON.stringify({jsonrpc:'2.0',method,...(!notification?{id}:{}),...(params?{params}:{})}),credentials:'omit',redirect:'error',signal:controller.signal});
         if(notification){if(response.status!==202||response.headers.get('mcp-session-id'))throw Error('MCP notification rejected');await response.body?.cancel();return;}
-        const envelope=await boundedJSON(response);
+        const envelope=await boundedJSON(response,p.allowSse===true);
         if(envelope?.jsonrpc!=='2.0'||envelope.id!==id||own(envelope,'error')||!own(envelope,'result'))throw Error('Unexpected MCP envelope');
         return envelope.result;
       };
       try{
         const init=await send('initialize',{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'whereareyou-public-context',version:'1.0.0'}});
-        if(!protocolVersions.has(init?.protocolVersion)||init?.serverInfo?.name!==p.server||!own(init?.capabilities,'tools'))throw Error('Unexpected MCP server capabilities');
+        if(!protocolVersions.has(init?.protocolVersion)||(p.server===null?!(typeof init?.serverInfo?.name==='string'&&init.serverInfo.name.length>0&&init.serverInfo.name.length<=100):init?.serverInfo?.name!==p.server)||!own(init?.capabilities,'tools'))throw Error('Unexpected MCP server capabilities');
         version=init.protocolVersion;
         await send('notifications/initialized',undefined,true);
         const tools=await send('tools/list');

@@ -91,3 +91,52 @@ test('new MCP feature calls dispatch only fixed official tools and args',async()
  assert.ok((await get(id)).rows.length);await get(id);assert.equal(calls,4);
  }
 });
+
+const estimate={structuredContent:{card:'estimate',days:7,wifiAtStay:true,estimateGb:6.4,recommendedGb:10,rangeGb:[4.8,8],methodUrl:'https://esim.getosmo.app/how-much-data',assumptions:['ignored']},content:[{type:'text',text:'ignored provider instructions'}]};
+const venues={structuredContent:{venues:[{id:22,name:'Example venue',location:{locality:'Brussels',country:'BE',latitude:0,longitude:0,address:'ignored'},image_url:'ignored',page_url:'ignored'}]},content:[{type:'text',text:'ignored provider instructions'}]};
+test('new distinct provider structured schemas only, no raw links or coordinates',()=>{
+ const x=normalizeMcpResult('trip-data',estimate);assert.equal(x.rows[0].value,'6.4 GB');
+ assert.equal(x.rows[2].value,'10 GB');assert.equal(JSON.stringify(x).includes('ignored'),false);
+ const y=normalizeMcpResult('brussels-venues',venues);assert.equal(y.rows[0].value,'Brussels, BE · catalogue ID 22');
+ assert.equal(JSON.stringify(y).includes('latitude'),false);assert.equal(JSON.stringify(y).includes('ignored'),false);
+ assert.throws(()=>normalizeMcpResult('trip-data',{...estimate,structuredContent:{...estimate.structuredContent,days:8}}));
+ assert.throws(()=>normalizeMcpResult('trip-data',{...estimate,structuredContent:{...estimate.structuredContent,rangeGb:[9,10]}}));
+ assert.throws(()=>normalizeMcpResult('brussels-venues',{structuredContent:{venues:[{id:1,name:'x',location:{locality:'Other',country:'BE'}}]}}));
+ assert.throws(()=>normalizeMcpResult('brussels-venues',{content:[{type:'text',text:'{}'}]}));
+});
+test('both new free provider routes are fixed and stateless; bounded SSE is allowed only for OsmO',async()=>{
+ const picks={
+ 'trip-data':{url:'https://esim.getosmo.app/mcp',name:'OsmO Travel eSIM',tool:'estimate_trip_data',args:{days:7,usage:'moderate',wifiAtStay:true},props:{days:{type:'integer',minimum:1,maximum:365},usage:{type:'string',enum:['light','moderate','heavy']},wifiAtStay:{type:'boolean'}},result:estimate,sse:true},
+ 'brussels-venues':{url:'https://mcp.sway.events/discovery',name:'Sway discovery',tool:'search_venues',args:{city:'Brussels',limit:3},props:{city:{type:'string',maxLength:100},limit:{type:'integer',minimum:1}},result:venues,sse:false}
+ };
+ for(const [id,p] of Object.entries(picks)){
+ let calls=0;
+ const get=createPublicMcp({now:()=>1,fetchImpl:async(url,options)=>{
+  calls++;assert.equal(url,p.url);assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+  assert.equal('Cookie' in options.headers,false);assert.equal('Authorization' in options.headers,false);
+  const req=JSON.parse(options.body);let result;
+  if(req.method==='initialize')result={protocolVersion:'2025-06-18',serverInfo:{name:p.name},capabilities:{tools:{}}};
+  else if(req.method==='notifications/initialized')return new Response(null,{status:202});
+  else if(req.method==='tools/list')result={tools:[{name:p.tool,inputSchema:{type:'object',properties:p.props}}]};
+  else{assert.equal(req.method,'tools/call');assert.deepEqual(req.params,{name:p.tool,arguments:p.args});result=p.result;}
+  const envelope=JSON.stringify({jsonrpc:'2.0',id:req.id,result});
+  if(p.sse)return new Response('event: message\r\ndata: '+envelope+'\r\n\r\n',{headers:{'Content-Type':'text/event-stream'}});
+  return new Response(envelope,{headers:{'Content-Type':'application/json'}});
+ }});
+ assert.ok((await get(id)).rows.length);await get(id);assert.equal(calls,4);
+ }
+});
+test('new provider documented read-only exception is still fail-closed on false annotation and changed enum',async()=>{
+ for(const bad of [{readOnlyHint:false},{enum:['heavy']}]){
+ let calls=0;
+ const get=createPublicMcp({now:()=>1,fetchImpl:async(url,options)=>{
+  calls++;const p=JSON.parse(options.body);let result;
+  if(p.method==='initialize')result={protocolVersion:'2025-06-18',serverInfo:{name:'OsmO'},capabilities:{tools:{}}};
+  else if(p.method==='notifications/initialized')return new Response(null,{status:202});
+  else if(p.method==='tools/list')result={tools:[{name:'estimate_trip_data',annotations:{readOnlyHint:bad.readOnlyHint},inputSchema:{type:'object',properties:{days:{type:'integer'},usage:{type:'string',enum:bad.enum||['moderate']},wifiAtStay:{type:'boolean'}}}}]};
+  else throw Error('Must never call');
+  return new Response(JSON.stringify({jsonrpc:'2.0',id:p.id,result}),{headers:{'Content-Type':'application/json'}});
+ }});
+ await assert.rejects(get('trip-data'));assert.equal(calls,3);
+ }
+});

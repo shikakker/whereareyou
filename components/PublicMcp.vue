@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { McpResult } from '../server/utils/publicMcp.mjs'
-const cards=[{id:'swiss-route',label:'Bern → Zürich HB connections'},{id:'historic-fx',label:'Historical 100 EUR → CHF (ECB)'},{id:'basel-station',label:'Basel SBB station reference'},{id:'basel-arrivals',label:'Basel SBB arrivals'},{id:'ecb-provider',label:'ECB provider coverage'}]
+const cards=[{id:'swiss-route',label:'Bern → Zürich HB connections'},{id:'historic-fx',label:'Historical 100 EUR → CHF (ECB)'},{id:'basel-station',label:'Basel SBB station reference'},{id:'basel-arrivals',label:'Basel SBB arrivals'},{id:'ecb-provider',label:'ECB provider coverage'},{id:'trip-data',label:'Example 7-day mobile data estimate'},{id:'brussels-venues',label:'Brussels public venue sample'}]
 const result=ref<McpResult|null>(null)
 const busy=ref(false)
 const error=ref('')
@@ -18,7 +18,7 @@ onBeforeUnmount(clear)
 <template>
  <section class="mcp-context" aria-labelledby="public-mcp-title">
   <h2 id="public-mcp-title">Public MCP context</h2>
-  <p>Five read-only MCP feature calls across two documented MCP providers with fixed public inputs. No location, network address, credentials or other visitor data is sent upstream.</p>
+  <p>Seven read-only MCP feature calls across four documented MCP providers with fixed public inputs. No location, network address, credentials or other visitor data is sent upstream.</p>
   <div class="mcp-actions">
    <button v-for="card in cards" :key="card.id" type="button" :disabled="busy" @click="requestFeature(card.id)">{{card.label}}</button>
    <button v-if="busy||error||result" type="button" @click="clear">Clear / cancel</button>
