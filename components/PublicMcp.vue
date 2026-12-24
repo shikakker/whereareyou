@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { McpResult } from '../server/utils/publicMcp.mjs'
-const cards=[{id:'swiss-route',label:'Bern → Zürich HB connections'},{id:'historic-fx',label:'Historical 100 EUR → CHF (ECB)'}]
+const cards=[{id:'swiss-route',label:'Bern → Zürich HB connections'},{id:'historic-fx',label:'Historical 100 EUR → CHF (ECB)'},{id:'basel-station',label:'Basel SBB station reference'},{id:'basel-arrivals',label:'Basel SBB arrivals'},{id:'ecb-provider',label:'ECB provider coverage'}]
 const result=ref<McpResult|null>(null)
 const busy=ref(false)
 const error=ref('')
@@ -18,7 +18,7 @@ onBeforeUnmount(clear)
 <template>
  <section class="mcp-context" aria-labelledby="public-mcp-title">
   <h2 id="public-mcp-title">Public MCP context</h2>
-  <p>Two independent read-only MCP tool calls with fixed public inputs. No location, network address, credentials or other visitor data is sent upstream.</p>
+  <p>Five read-only MCP feature calls across two documented MCP providers with fixed public inputs. No location, network address, credentials or other visitor data is sent upstream.</p>
   <div class="mcp-actions">
    <button v-for="card in cards" :key="card.id" type="button" :disabled="busy" @click="requestFeature(card.id)">{{card.label}}</button>
    <button v-if="busy||error||result" type="button" @click="clear">Clear / cancel</button>
@@ -30,6 +30,7 @@ onBeforeUnmount(clear)
    <p v-if="!result.rows.length">No matching entries returned. See provider for the current timetable.</p>
    <ul><li v-for="(row,i) in result.rows" :key="i">{{row.label}} — {{row.value}} · {{row.date}}</li></ul>
    <p>Source: <a :href="result.docs" rel="noopener noreferrer" target="_blank">{{result.source}}</a> · Retrieved {{result.retrievedAt}}</p>
+   <PublicEvidenceExport :result="result" />
   </div>
  </section>
 </template>

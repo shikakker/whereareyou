@@ -1,199 +1,29 @@
-# WhereAreYou — Nuxt 3 Vercel Edge Location Utility
+# WhereAreYou — privacy-first public context utility
 
-Small Nuxt 3 utility that shows the visitor's IP address and city using request metadata supplied by Vercel's edge infrastructure.
+Nuxt 3 + Nitro, built for Vercel Edge. Inspect approximate hosting-proxy request metadata only after pressing Show. The device's GPS is never requested. IP-derived city/address is not identity or precise location. Clear removes the visible result; server hosting logs and platform policies are outside this app's control.
 
-Historical / live project reference:
+## Current development branch
 
-```text
-https://whereareyou.whoisegor.ru/
-```
+`research/whereareyou-privacy-ci` is an isolated GitHub Actions branch. Its automatic Vercel deployment is disabled in branch-specific vercel.json. Main and the production domain are not updated by this branch. An earlier protected Vercel Preview for commit 1a2ba278 exists; it is not a newer public landing page and does not contain the latest integration work.
 
-The previous README described a generic HTML / Node / Express geolocation application and even included a hypothetical `/api/location` response with country data. That did not match the repository. The actual implementation is much smaller and more specific: **Nuxt 3 + Nitro on Vercel Edge** with one server endpoint.
+## Features
+- Explicit self-request metadata display, safe syntax classification via vendored MIT ipaddr.js 2.2.0. No external IP lookup, no GPS, no tracking.
+- Ten fixed public REST cards: USGS earthquake summary, Frankfurter reference FX, World Bank population, Swiss public departures, NWS notices, Postcodes.io public postcode area, Wikimedia public place reference, NOAA CO-OPS public tides, Overpass public museum sample, Open-Elevation fixed public example. No visitor location/headers sent to providers.
+- Five read-only MCP tool features across two documented public endpoints: Swiss transport route, station reference and arrival board; Frankfurter historical reference conversion and provider coverage. Actual JSON-RPC lifecycle and strict output parser; not five different MCP servers. The rest of the 10-MCP target remains research.
+- Download only the selected public result as CSV (PapaParse 5.5.3 MIT, spreadsheet formula protection) or evidence ZIP (JSZip 3.10.1 MIT option with JSON/CSV/source note). No request metadata, credentials or user files are included. Three vendored OSS libraries in this branch; not ten.
+- Explicit user action only; bounded fixed URLs/arguments, timeout, response size caps, per-process cache and cooldown. No arbitrary user-supplied URLs, no third-party account, no auto refreshing.
+- Shared provider fair-use quotas apply. Per-process caches are not a global usage cap. Review terms and account-wide usage before any public release. No claim that every external source is free/unlimited or currently available. Fixtures simulate sources, while previously confirmed neutral Wikipedia public response schema is separately recorded.
 
-## Architecture
+## Setup and checks
 
-```text
-visitor request
-      |
-      v
-Vercel Edge / proxy headers
-      |
-      +-- x-vercel-ip-city
-      +-- x-forwarded-for
-      |
-      v
-Nuxt Nitro /api/info
-      |
-      v
-{ city, ip }
-      |
-      v
-Vue / Nuxt UI
-```
-
-## Server API
-
-The repository contains:
-
-```text
-server/api/info.ts
-```
-
-which returns:
-
-```json
-{
-  "city": "...",
-  "ip": "..."
-}
-```
-
-The current code reads the city from:
-
-```text
-x-vercel-ip-city
-```
-
-and the IP from the first value in:
-
-```text
-x-forwarded-for
-```
-
-If a header is unavailable, the route returns:
-
-```text
--
-```
-
-for that field.
-
-## No country lookup in the current API
-
-The previous README claimed the application returned:
-
-```text
-city
-country
-ip
-```
-
-but the current server endpoint returns only:
-
-```text
-city
-ip
-```
-
-There is no third-party IP-geolocation provider, GeoIP database, or country lookup in the audited implementation.
-
-## Vercel-specific behavior
-
-The project builds with:
-
-```bash
-NITRO_PRESET=vercel-edge nuxt build
-```
-
-The city value depends on Vercel-provided request headers in the deployed environment.
-
-Local development may therefore show:
-
-```text
--
-```
-
-for city unless equivalent headers are supplied manually by a proxy / test request.
-
-Likewise, `x-forwarded-for` reflects proxy metadata. It should not be treated as independently verified identity information.
-
-## IP-address caveats
-
-The value displayed by the application can represent the public network address seen by the deployment infrastructure, which may correspond to:
-
-- a home / office router;
-- mobile carrier NAT;
-- VPN;
-- corporate proxy;
-- privacy relay;
-- another network intermediary.
-
-It is not a reliable unique user identifier or precise physical-location signal.
-
-## Location accuracy
-
-`x-vercel-ip-city` is IP-derived coarse geolocation metadata.
-
-It should not be presented as:
-
-- GPS location;
-- exact address;
-- guaranteed current city;
-- proof of residence;
-- identity verification.
-
-VPNs, mobile networks, ISP routing, geolocation-database lag, and privacy services can make the result inaccurate.
-
-## Privacy boundary
-
-An IP address can be personal data in many privacy contexts.
-
-The current endpoint returns request-derived IP / city information to the requesting client. If analytics, logging, persistence, or sharing are added later, document explicitly:
-
-- whether IP addresses are stored;
-- retention duration;
-- purpose of processing;
-- third-party recipients;
-- deletion / access behavior;
-- applicable privacy notice / consent requirements.
-
-For a simple diagnostic utility, avoid storing IP data unless there is a clear need.
-
-## Tech stack
-
-- Nuxt 3
-- Vue 3
-- Nitro server routes
-- Vercel Edge preset
-- TypeScript
-
-There is no Express backend or external geolocation SDK in the current package.
-
-## Local development
-
-### Requirements
-
-- Node.js compatible with the historical Nuxt 3 dependency
-- npm / pnpm
-
-### Install
-
-```bash
-git clone https://github.com/shikakker/whereareyou.git
-cd whereareyou
-npm install
-```
-
-Run:
-
-```bash
+Use Node compatible with the Nuxt 3.2.2 lockfile; the isolated public CI uses standard Ubuntu:
+```sh
+npm exec --yes --package=pnpm@7.33.7 -- pnpm install --frozen-lockfile --ignore-scripts
+node --test tests/*.test.mjs
+npm run build
 npm run dev
 ```
+No service credentials are required for these fixed public lookup features. Do not run external requests or disclose network metadata in an unauthorised context. Current Actions run must be checked before release; passing fixtures and build do not prove live provider/browser operation.
 
-Build for the configured Vercel Edge target:
-
-```bash
-npm run build
-```
-
-## Current status
-
-**Working small Nuxt / Vercel Edge diagnostic utility.** The actual implementation reads visitor city and IP from deployment request headers and exposes them through one Nitro API route. It does not perform GPS positioning, country lookup, exact geolocation, or identity verification.
-
-## Product intent
-
-WhereAreYou is best understood as a compact infrastructure / edge-runtime experiment: expose a small amount of request metadata in a clean user-facing interface and understand how hosting-platform geolocation headers behave.
-
-## License
-
-Verify the repository license before redistribution; this README does not add additional licensing rights.
+## Sources and licenses
+See each result's source link and attribution. Third-party library distributions and licenses remain in server/vendor and public/vendor. PapaParse MIT, JSZip dual MIT/GPLv3 (MIT selected), ipaddr.js MIT. Public source rights remain separate. No original project license inferred; confirm before redistribution.

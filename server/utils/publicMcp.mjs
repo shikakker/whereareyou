@@ -1,6 +1,9 @@
 const providers=Object.freeze({
   'swiss-route':{url:'https://transport.opendata.ch/mcp',server:'transport.opendata.ch',tool:'connections',args:Object.freeze({origin:'Bern',destination:'Zürich HB',limit:3}),types:{origin:'string',destination:'string',limit:'integer'},ttl:120000,cooldown:300000,source:'Opendata.ch national public timetable',docs:'https://transport.opendata.ch/mcp'},
   'historic-fx':{url:'https://mcp.frankfurter.dev/',server:'frankfurter',tool:'convert',args:Object.freeze({amount:100,from:'EUR',to:'CHF',date:'2025-01-02',provider:'ECB',details:true}),types:{amount:'number',from:'string',to:'string',date:'string',provider:'string',details:'boolean'},ttl:86400000,cooldown:300000,source:'Frankfurter / ECB reference rate',docs:'https://frankfurter.dev/mcp/'},
+  'basel-station':{url:'https://transport.opendata.ch/mcp',server:'transport.opendata.ch',tool:'find_stations',args:Object.freeze({query:'Basel SBB'}),types:{query:'string'},ttl:86400000,cooldown:300000,source:'Opendata.ch public station directory',docs:'https://transport.opendata.ch/mcp'},
+  'basel-arrivals':{url:'https://transport.opendata.ch/mcp',server:'transport.opendata.ch',tool:'departures',args:Object.freeze({station:'Basel SBB',arrivals:true,limit:5}),types:{station:'string',arrivals:'boolean',limit:'integer'},ttl:120000,cooldown:300000,source:'Opendata.ch national public timetable',docs:'https://transport.opendata.ch/mcp'},
+  'ecb-provider':{url:'https://mcp.frankfurter.dev/',server:'frankfurter',tool:'list_providers',args:Object.freeze({query:'ECB'}),types:{query:'string'},ttl:86400000,cooldown:300000,source:'Frankfurter provider directory',docs:'https://frankfurter.dev/mcp/'},
 });
 const protocolVersions=new Set(['2025-03-26','2025-06-18','2025-11-25']);
 const own=(x,k)=>x&&Object.hasOwn(x,k);
@@ -35,6 +38,38 @@ export function normalizeMcpResult(id,result){
       return {label:'Route '+(i+1),value:m[3]+' → '+m[4]+' · '+m[5]+' · '+m[6],date:m[2]+' Swiss local time (departure date)'};
     });
     return {title:'Bern → Zürich HB scheduled times (platforms/delays omitted; verify provider before travel)',rows,asOf:null};
+  }
+  if(id==='basel-station'){
+    const lines=body.trim().split('\n');
+    if(lines.length>15)throw Error('Unexpected station count');
+    const exact=lines.map(line=>/^- Basel SBB \(id (\d{5,12})(?:, [A-Za-z0-9_-]{1,24})?\)$/.exec(line)).filter(Boolean);
+    if(exact.length!==1)throw Error('Expected Basel SBB station absent or ambiguous');
+    return {title:'Basel SBB public station reference',rows:[{label:'Public station ID',value:exact[0][1],date:'Directory entry — revision date not supplied'}],asOf:null};
+  }
+  if(id==='basel-arrivals'){
+    const lines=body.trim().split('\n');
+    if(lines.length===1&&lines[0]==="No arrivals found for 'Basel SBB'.")return {title:'Basel SBB public arrival board',rows:[],asOf:null};
+    const heading=/^Arrivals at Basel SBB, (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) (\d{4}-\d{2}-\d{2}):$/.exec(lines.shift()||'');
+    if(!heading||!safeDate(heading[1])||!lines.length||lines.length>5)throw Error('Unexpected arrival board');
+    const rows=lines.map(line=>{
+      const parts=line.split(' · ');
+      const head=/^- (\d{2}:\d{2}) ([A-Za-z0-9]{1,8})(?: ([A-Za-z0-9]{1,10}))?(?:[ \t][^\r\n]{1,130})?$/.exec(parts.shift()||'');
+      if(!head||!safeTime(head[1]))throw Error('Unexpected arrival');
+      const status=parts.map(p=>{
+        if(p==='CANCELLED, does not run here')return 'Cancelled';
+        if(/^platform [A-Za-z0-9 /-]{1,14}$/.test(p)||/^\+\d{1,3} min$/.test(p))return p;
+        throw Error('Unexpected arrival metadata');
+      });
+      return {label:head[2]+(head[3]?' '+head[3]:''),value:head[1]+(status.length?' · '+status.join(' · '):''),date:heading[1]+' Swiss local time'};
+    });
+    return {title:'Basel SBB arrivals — public scheduled board (verify with provider)',rows,asOf:null};
+  }
+  if(id==='ecb-provider'){
+    const rows=JSON.parse(body);
+    if(!Array.isArray(rows)||rows.length!==1)throw Error('Unexpected provider directory');
+    const x=rows[0];
+    if(x?.key!=='ECB'||x.pivot_currency!=='EUR'||!Number.isSafeInteger(x.currencies)||x.currencies<1||x.currencies>1000||!['daily','weekly','monthly','quarterly','annual','yearly'].includes(x.frequency)||!(x.start_date===null||safeDate(x.start_date))||!(x.end_date===null||safeDate(x.end_date))||(x.start_date&&x.end_date&&x.start_date>x.end_date))throw Error('Unexpected ECB metadata');
+    return {title:'ECB reference-rate provider coverage',rows:[{label:'Provider base',value:'EUR',date:'Directory metadata'},{label:'Published frequency',value:x.frequency,date:'Directory metadata'},{label:'Currency count',value:String(x.currencies),date:'Directory metadata'},{label:'Coverage',value:(x.start_date||'Not supplied')+' → '+(x.end_date||'Not supplied'),date:'Directory metadata'}],asOf:null};
   }
   throw Error('Unsupported MCP feature');
 }

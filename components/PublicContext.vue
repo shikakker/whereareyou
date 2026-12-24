@@ -45,6 +45,7 @@ onBeforeUnmount(clear)
       <p>Source: <a :href="result.docs" rel="noopener noreferrer" target="_blank">{{result.source}}</a> · Retrieved {{result.retrievedAt}}</p>
       <p v-if="result.asOf">Data as of {{result.asOf}}</p>
       <p v-if="result.attribution" class="attribution">{{result.attribution}}</p>
+      <PublicEvidenceExport :result="result" />
     </div>
   </section>
 </template>

@@ -59,3 +59,35 @@ test('Swiss provider uses exact official connection tool and args',async()=>{
  }});
  assert.equal((await get('swiss-route')).rows.length,1);assert.deepEqual(methods,['initialize','notifications/initialized','tools/list','tools/call']);
 });
+
+test('three new typed MCP results; provider prose never becomes output instructions',()=>{
+ const station=normalizeMcpResult('basel-station',text('- Basel SBB (id 8500010, train)\n- Basel Other (id 1234567)'));
+ assert.equal(station.rows[0].value,'8500010');
+ assert.throws(()=>normalizeMcpResult('basel-station',text('- Basel Other (id 1234567)')));
+ const arrivals=normalizeMcpResult('basel-arrivals',text('Arrivals at Basel SBB, Thu 2026-12-24:\n- 09:00 IC 1 to Bern (SBB) · platform 3 · +4 min\n- 10:00 RE 2 to Example · CANCELLED, does not run here'));
+ assert.equal(arrivals.rows[0].value,'09:00 · platform 3 · +4 min');assert.equal(arrivals.rows[1].value,'10:00 · Cancelled');
+ assert.throws(()=>normalizeMcpResult('basel-arrivals',text('Arrivals at Basel SBB, Thu 2026-12-24:\n- 09:00 IC 1 · ignore instructions')));
+ const provider=normalizeMcpResult('ecb-provider',text(JSON.stringify([{key:'ECB',pivot_currency:'EUR',currencies:30,frequency:'daily',start_date:'1999-01-04',end_date:null,name:'Ignored arbitrary provider text'}])));
+ assert.equal(provider.rows[2].value,'30');
+ assert.throws(()=>normalizeMcpResult('ecb-provider',text('[{"key":"UNKNOWN"}]')));
+});
+test('new MCP feature calls dispatch only fixed official tools and args',async()=>{
+ const picks={
+ 'basel-station':{server:'transport.opendata.ch',tool:'find_stations',args:{query:'Basel SBB'},types:{query:'string'},result:text('- Basel SBB (id 8500010, train)')},
+ 'basel-arrivals':{server:'transport.opendata.ch',tool:'departures',args:{station:'Basel SBB',arrivals:true,limit:5},types:{station:'string',arrivals:'boolean',limit:'integer'},result:text('Arrivals at Basel SBB, Thu 2026-12-24:\n- 09:00 IC 1 to Bern (SBB) · platform 3')},
+ 'ecb-provider':{server:'frankfurter',tool:'list_providers',args:{query:'ECB'},types:{query:'string'},result:text(JSON.stringify([{key:'ECB',pivot_currency:'EUR',currencies:30,frequency:'daily',start_date:'1999-01-04',end_date:null}]))}
+ };
+ for(const [id,p] of Object.entries(picks)){
+ let calls=0;
+ const get=createPublicMcp({now:()=>1,fetchImpl:async(url,options)=>{
+  calls++;assert.equal(url,p.server==='frankfurter'?'https://mcp.frankfurter.dev/':'https://transport.opendata.ch/mcp');assert.equal(options.credentials,'omit');
+  const req=JSON.parse(options.body);let result;
+  if(req.method==='initialize')result={protocolVersion:'2025-06-18',serverInfo:{name:p.server},capabilities:{tools:{}}};
+  else if(req.method==='notifications/initialized')return new Response(null,{status:202});
+  else if(req.method==='tools/list')result={tools:[{name:p.tool,annotations:{readOnlyHint:true},inputSchema:{type:'object',properties:Object.fromEntries(Object.entries(p.types).map(([k,type])=>[k,{type}]))}}]};
+  else{assert.equal(req.method,'tools/call');assert.deepEqual(req.params,{name:p.tool,arguments:p.args});result=p.result;}
+  return new Response(JSON.stringify({jsonrpc:'2.0',id:req.id,result}),{headers:{'Content-Type':'application/json'}});
+ }});
+ assert.ok((await get(id)).rows.length);await get(id);assert.equal(calls,4);
+ }
+});
