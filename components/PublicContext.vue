@@ -7,7 +7,10 @@ const cards = [
   {id:'train',label:'Bern departure board'},
   {id:'alerts',label:'New York weather notices'},
   {id:'postcode',label:'UK Parliament postal area'},
-  {id:'wiki',label:'Paris place reference'}
+  {id:'wiki',label:'Paris place reference'},
+  {id:'tides',label:'San Francisco tide predictions'},
+  {id:'museums',label:'Paris museum sample'},
+  {id:'elevation',label:'Public terrain elevation example'}
 ]
 const result=ref<ContextResult|null>(null)
 const busy=ref(false)
@@ -28,7 +31,7 @@ onBeforeUnmount(clear)
 <template>
   <section class="public-context" aria-labelledby="public-context-title">
     <h2 id="public-context-title">Public context</h2>
-    <p>Seven fixed public examples, unrelated to your network metadata. No GPS, IP, address or cookies are sent upstream.</p>
+    <p>Ten fixed public examples, unrelated to your network metadata. No GPS, IP, address or cookies are sent upstream.</p>
     <div class="context-actions">
       <button v-for="card in cards" :key="card.id" type="button" :disabled="busy" @click="load(card.id)">{{card.label}}</button>
       <button v-if="busy || result || error" type="button" @click="clear">Clear / cancel</button>

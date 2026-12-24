@@ -48,3 +48,21 @@ test('new sources fixed endpoints & only static request headers; failures cool d
  assert.equal(actual[2][1].headers['User-Agent'].includes('github.com/shikakker/whereareyou'),true);
  time+=120001;fail=true;await assert.rejects(get('alerts'));await assert.rejects(get('alerts'));assert.equal(actual.length,4);
 });
+
+test('three new public source parsers: tide predictions, museum tags, elevation',()=>{
+ const tide=parseContext('tides',{predictions:[{t:'2026-01-01 10:00',v:'1.2',type:'H'}]});assert.equal(tide.rows[0].value,'1.2 m above MLLW');
+ const museums=parseContext('museums',{osm3s:{timestamp_osm_base:'2026-01-01T10:00:00Z'},elements:[{type:'node',tags:{tourism:'museum',name:'Example Museum',phone:'redacted'}},{type:'node',tags:{tourism:'museum',name:'Example Museum'}}]});assert.equal(museums.rows.length,1);assert.equal(JSON.stringify(museums).includes('phone'),false);
+ const elevation=parseContext('elevation',{results:[{latitude:41.16,longitude:-8.63,elevation:123}]});assert.equal(elevation.rows[0].value,'123 m');
+ assert.throws(()=>parseContext('elevation',{results:[{latitude:1,longitude:1,elevation:123}]}));
+ assert.throws(()=>parseContext('tides',{predictions:[{t:'invalid',v:'NaN',type:'X'}]}));
+ assert.throws(()=>parseContext('museums',{elements:new Array(6),osm3s:{timestamp_osm_base:'2026'}}));
+});
+test('new provider endpoints fixed, no arbitrary location, response cache',async()=>{
+ const actual=[];const get=createPublicContext({now:()=>1,fetchImpl:async(url,options)=>{
+ actual.push(url);assert.equal(options.credentials,'omit');
+ const x=url.includes('tidesandcurrents')?{predictions:[{t:'2026-01-01 10:00',v:'1.2',type:'H'}]}:url.includes('overpass')?{osm3s:{timestamp_osm_base:'2026-01-01T10:00:00Z'},elements:[]}:{results:[{latitude:41.16,longitude:-8.63,elevation:123}]};
+ return new Response(JSON.stringify(x),{headers:{'Content-Type':'application/json'}});
+ }});
+ await get('tides');await get('museums');await get('elevation');await get('elevation');assert.equal(actual.length,3);
+ assert.equal(actual[0].includes('station=9414290'),true);assert.equal(decodeURIComponent(actual[1]).includes('out tags 5;'),true);assert.equal(actual[2],'https://api.open-elevation.com/api/v1/lookup?locations=41.16,-8.63');
+});

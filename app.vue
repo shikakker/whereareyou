@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const info = ref<{ city: string; ip: string } | null>(null)
+const info = ref<{ city: string; ip: string; family?: string; range?: string } | null>(null)
 const pending = ref(false)
 const error = ref('')
 let currentRequest: AbortController | null = null
@@ -11,7 +11,7 @@ async function revealMetadata() {
   pending.value = true
   error.value = ''
   try {
-    const result = await $fetch<{ city: string; ip: string }>('/api/info', {
+    const result = await $fetch<{ city: string; ip: string; family?: string; range?: string }>('/api/info', {
       signal: request.signal,
       cache: 'no-store'
     })
@@ -74,6 +74,9 @@ onBeforeUnmount(hideMetadata)
           </div>
           <div v-if="info" class="block">
             <div class="contents"><span>Reported network address</span><strong>{{ info.ip === '-' ? 'Unknown' : info.ip }}</strong></div>
+          </div>
+          <div v-if="info && info.family && info.range" class="block">
+            <div class="contents"><span>Syntax / address range (not identity)</span><strong>{{ info.family }} · {{ info.range }}</strong></div>
           </div>
         </div>
         <PublicContext />

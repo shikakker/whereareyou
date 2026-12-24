@@ -6,6 +6,9 @@ const providers = Object.freeze({
   alerts: { url:'https://api.weather.gov/alerts/active?area=NY', ttl:120000, source:'NOAA National Weather Service', docs:'https://www.weather.gov/alerts', identified:true },
   postcode: { url:'https://api.postcodes.io/postcodes/SW1A0AA', ttl:3600000, source:'Postcodes.io', docs:'https://postcodes.io/docs/licences/', attribution:'© Crown copyright and database right 2025 (Ordnance Survey, National Statistics, NRS); © Royal Mail copyright and database right 2025.' },
   wiki: { url:'https://en.wikipedia.org/w/rest.php/v1/search/title?q=Paris&limit=5', ttl:3600000, source:'English Wikipedia / Wikidata', docs:'https://en.wikipedia.org/wiki/Paris', identified:true, attribution:'Wikidata short description (CC0); article link for attribution and full context.' },
+  tides: { url:'https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?date=today&station=9414290&product=predictions&datum=MLLW&time_zone=gmt&units=metric&interval=hilo&application=WhereAreYou&format=json', ttl:600000, source:'NOAA CO-OPS', docs:'https://tidesandcurrents.noaa.gov/stationhome.html?id=9414290' },
+  museums: { url:'https://overpass-api.de/api/interpreter?data=%5Bout%3Ajson%5D%5Btimeout%3A5%5D%3Bnode%5B%22tourism%22%3D%22museum%22%5D%5B%22name%22%5D(48.85%2C2.32%2C48.87%2C2.36)%3Bout%20tags%205%3B', ttl:3600000, retryCooldown:300000, source:'OpenStreetMap / Overpass', docs:'https://www.openstreetmap.org/copyright', identified:true, attribution:'© OpenStreetMap contributors; ODbL. Limited public sample, not a complete list.' },
+  elevation: { url:'https://api.open-elevation.com/api/v1/lookup?locations=41.16,-8.63', ttl:86400000, retryCooldown:86400000, source:'Open-Elevation', docs:'https://www.open-elevation.com/', attribution:'Anonymous default dataset; see provider dataset catalogue. Terrain reference, not building height or precise survey.' },
 });
 const text=(s,n=120)=>typeof s==='string'&&s.length>0&&s.length<=n?s:null;
 const finite=(x)=>typeof x==='number'&&Number.isFinite(x);
@@ -48,6 +51,23 @@ export function parseContext(id, payload) {
     if(!x)throw Error('No matching title');
     return {title:'Paris — public place reference',rows:[{label:x.title,value:x.description,date:'Description revision date not supplied'}],asOf:null};
   }
+  if(id==='tides') {
+    if(!Array.isArray(payload?.predictions)||payload.predictions.length>100)throw Error('Schema');
+    const rows=payload.predictions.filter(x=>['H','L'].includes(x?.type)&&typeof x?.v==='string'&&/^-?\d+(\.\d+)?$/.test(x.v)&&Number.isFinite(Number(x.v))&&typeof x.t==='string'&&/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(x.t)).slice(0,8).map(x=>({label:x.type==='H'?'High tide':'Low tide',value:x.v+' m above MLLW',date:x.t+' UTC'}));
+    if(!rows.length)throw Error('No predictions');
+    return {title:'San Francisco — public predicted high/low tides (not navigation advice)',rows,asOf:null};
+  }
+  if(id==='museums') {
+    if(!Array.isArray(payload?.elements)||payload.elements.length>5||!text(payload.osm3s?.timestamp_osm_base,64))throw Error('Schema');
+    const names=[...new Set(payload.elements.filter(x=>x?.type==='node'&&x?.tags?.tourism==='museum'&&text(x.tags.name)).map(x=>x.tags.name))].slice(0,5);
+    return {title:'Paris — sample public museum names in a fixed bounding box',rows:names.map(name=>({label:name,value:'Museum',date:payload.osm3s.timestamp_osm_base})),asOf:payload.osm3s.timestamp_osm_base};
+  }
+  if(id==='elevation') {
+    if(!Array.isArray(payload?.results)||payload.results.length!==1)throw Error('Schema');
+    const x=payload.results[0];
+    if(!finite(x?.latitude)||!finite(x?.longitude)||Math.abs(x.latitude-41.16)>0.00001||Math.abs(x.longitude+8.63)>0.00001||!finite(x.elevation)||x.elevation< -500||x.elevation>9000)throw Error('Schema');
+    return {title:'Public provider example coordinate — approximate ground elevation',rows:[{label:'41.16°, −8.63° (public example)',value:String(x.elevation)+' m',date:'Dataset date not supplied'}],asOf:null};
+  }
   throw Error('Unsupported source');
 }
 async function boundedJSON(response) {
@@ -82,7 +102,7 @@ export function createPublicContext({fetchImpl=globalThis.fetch,now=Date.now}={}
         const data=parseContext(id,await boundedJSON(response));
         const value={...data,source:provider.source,docs:provider.docs,retrievedAt:new Date(now()).toISOString(),...(provider.attribution?{attribution:provider.attribution}:{})};
         cache.set(id,{value,expires:now()+provider.ttl});return value;
-      } catch(error) {cooldown.set(id,now()+60000);throw error;} finally {clearTimeout(timer);}
+      } catch(error) {cooldown.set(id,now()+(provider.retryCooldown||60000));throw error;} finally {clearTimeout(timer);}
     })();
     busy.set(id,task);
     try{return await task;}finally{busy.delete(id);}
