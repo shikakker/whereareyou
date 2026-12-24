@@ -80,6 +80,7 @@ onBeforeUnmount(hideMetadata)
           </div>
         </div>
         <PublicContext />
+        <PublicMcp />
       </main>
 
     </div>
