@@ -1,0 +1,77 @@
+name: WhereAreYou native desktop build
+on:
+  push:
+    branches:
+      - research/whereareyou-privacy-ci
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/desktop-build.yml'
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile and run pure synthetic tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $csc=Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (-not (Test-Path $csc)) { throw '.NET Framework compiler not available' }
+          New-Item -ItemType Directory -Path desktop-out -Force | Out-Null
+          & $csc /nologo /target:exe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:desktop-out/fixture.exe desktop/windows/Program.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture compile failed' }
+          & ./desktop-out/fixture.exe --self-test desktop/fixtures.tsv
+          if ($LASTEXITCODE -ne 0) { throw 'Fixture failed' }
+          Remove-Item desktop-out/fixture.exe
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /r:System.Windows.Forms.dll /r:System.Drawing.dll /out:desktop-out/WhereAreYou.exe desktop/windows/Program.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Windows compile failed' }
+          Compress-Archive -Path desktop-out/WhereAreYou.exe -DestinationPath desktop-out/WhereAreYou-windows-x64.zip
+          if ((Get-Item desktop-out/WhereAreYou-windows-x64.zip).Length -gt 524288) { throw 'Artifact size gate' }
+          Get-FileHash -Algorithm SHA256 desktop-out/WhereAreYou-windows-x64.zip
+          Get-Item desktop-out/WhereAreYou-windows-x64.zip | Select-Object Name,Length
+      # Storage gate is disabled by default; change only following an independent,
+      # positively verified account storage entitlement and owner approval.
+      - name: Upload optional unsigned test archive
+        if: ${{ false }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: WhereAreYou-windows-x64
+          path: desktop-out/WhereAreYou-windows-x64.zip
+          retention-days: 1
+          if-no-files-found: error
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compile native app, run synthetic tests and validate bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          mkdir -p desktop-out/WhereAreYou.app/Contents/MacOS
+          cp desktop/macos/Info.plist desktop-out/WhereAreYou.app/Contents/Info.plist
+          plutil -lint desktop-out/WhereAreYou.app/Contents/Info.plist
+          xcrun swiftc -swift-version 5 -target arm64-apple-macos13.0 -O -framework AppKit desktop/macos/main.swift -o desktop-out/WhereAreYou.app/Contents/MacOS/WhereAreYou
+          # Inspect native architecture; no explicit code signing or notarization step.
+          file desktop-out/WhereAreYou.app/Contents/MacOS/WhereAreYou
+          desktop-out/WhereAreYou.app/Contents/MacOS/WhereAreYou --self-test desktop/fixtures.tsv
+          /usr/bin/ditto -c -k --sequesterRsrc --keepParent desktop-out/WhereAreYou.app desktop-out/WhereAreYou-macos-arm64.zip
+          test "$(stat -f %z desktop-out/WhereAreYou-macos-arm64.zip)" -le 524288
+          shasum -a 256 desktop-out/WhereAreYou-macos-arm64.zip
+          ls -l desktop-out/WhereAreYou-macos-arm64.zip
+      - name: Upload optional native test archive
+        if: ${{ false }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: WhereAreYou-macos-arm64
+          path: desktop-out/WhereAreYou-macos-arm64.zip
+          retention-days: 1
+          if-no-files-found: error

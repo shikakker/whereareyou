@@ -1,0 +1,28 @@
+# address|category
+192.168.1.8|IPv4 / private
+10.0.0.1|IPv4 / private
+172.31.6.1|IPv4 / private
+172.32.6.1|IPv4 / other; routability unknown
+100.64.0.1|IPv4 / shared carrier space
+127.0.0.1|IPv4 / loopback
+169.254.1.7|IPv4 / link-local
+192.0.2.1|IPv4 / documentation
+198.51.100.11|IPv4 / documentation
+203.0.113.1|IPv4 / documentation
+198.18.5.8|IPv4 / benchmark testing
+224.0.0.1|IPv4 / multicast
+255.255.255.255|IPv4 / reserved
+0.0.0.0|IPv4 / unspecified
+001.2.3.4|Invalid or unsupported address
+127.1|Invalid or unsupported address
+::|IPv6 / unspecified
+::1|IPv6 / loopback
+fe80::a|IPv6 / link-local
+fd00::a|IPv6 / unique-local
+ff02::1|IPv6 / multicast
+2001:db8::1|IPv6 / documentation
+2001:4860::1|IPv6 / other; routability unknown
+::ffff:192.0.2.1|Invalid or unsupported address
+::ffff:c000:201|IPv6 / mapped address; inspect IPv4 separately
+fe80::1%12|Invalid or unsupported address
+https://example.com|Invalid or unsupported address

@@ -14,6 +14,10 @@ Nuxt 3 + Nitro, built for Vercel Edge. Inspect approximate hosting-proxy request
 - Explicit user action only; bounded fixed URLs/arguments, timeout, response size caps, per-process cache and cooldown. No arbitrary user-supplied URLs, no third-party account, no auto refreshing.
 - Shared provider fair-use quotas apply. Per-process caches are not a global usage cap. Review terms and account-wide usage before any public release. No claim that every external source is free/unlimited or currently available. Fixtures simulate sources, while previously confirmed neutral Wikipedia public response schema is separately recorded.
 
+## Native desktop companion (research)
+
+See [desktop/README.md](desktop/README.md) for a separate offline, native Windows/macOS address-review tool and guarded CI. It is not the full web application in a webview. No native downloadable release is claimed before successful builds and an independently approved free artifact-storage entitlement.
+
 ## Setup and checks
 
 Use Node compatible with the Nuxt 3.2.2 lockfile; the isolated public CI uses standard Ubuntu:
